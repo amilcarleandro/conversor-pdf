@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Filtro PDF — Visualizador de Dados</title>
+<style>
+/* ── RESET & BASE ─────────────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
+  background: #f0f2f5;
+  color: #333;
+  min-height: 100vh;
+}
+
+/* ── SECÇÃO UPLOAD ───────────────────────────────────────────────────────── */
+#upload-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  gap: 18px;
+  padding: 20px;
+}
+
+.upload-box {
+  border: 3px dashed #4472c4;
+  border-radius: 16px;
+  padding: 64px 96px;
+  text-align: center;
+  background: #fff;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, transform 0.15s;
+  box-shadow: 0 4px 18px rgba(68,114,196,0.12);
+  max-width: 520px;
+  width: 100%;
+}
+.upload-box:hover,
+.upload-box.drag-over { background: #eef3ff; border-color: #2a52a0; transform: translateY(-2px); }
+.upload-box .icon { font-size: 4em; margin-bottom: 16px; display: block; }
+.upload-box h2 { color: #4472c4; font-size: 1.6em; margin-bottom: 10px; }
+.upload-box .desc { color: #777; font-size: 0.97em; line-height: 1.5; }
+.upload-box .sub { margin-top: 12px; font-size: 0.82em; color: #bbb; }
+#pdfInput { display: none; }
+
+.upload-hint {
+  color: #888;
+  font-size: 0.85em;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.upload-hint::before { content: "🔒"; }
+
+/* ── LOADING ─────────────────────────────────────────────────────────────── */
+#loading-section {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  flex-direction: column;
+  gap: 22px;
+}
+.spinner-wrap {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 1.2em;
+  color: #4472c4;
+  font-weight: 500;
+}
+.spinner {
+  width: 42px; height: 42px;
+  border: 4px solid #dce6f5;
+  border-top-color: #4472c4;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+#loading-detail { color: #999; font-size: 0.9em; }
+
+.progress-bar-wrap {
+  width: 280px;
+  height: 6px;
+  background: #dce6f5;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.progress-bar {
+  height: 100%;
+  background: #4472c4;
+  border-radius: 3px;
+  width: 0%;
+  transition: width 0.3s;
+}
+
+/* ── SECÇÃO DADOS ────────────────────────────────────────────────────────── */
+#data-section { padding: 16px 20px; }
+
+/* toolbar */
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: #fff;
+  padding: 12px 18px;
+  border-radius: 10px;
+  box-shadow: 0 1px 6px rgba(0,0,0,0.09);
+  margin-bottom: 14px;
+}
+.toolbar-title {
+  font-size: 1em;
+  font-weight: 600;
+  color: #4472c4;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#record-count { color: #666; font-size: 0.87em; white-space: nowrap; }
+
+/* buttons */
+.btn {
+  padding: 7px 14px;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.87em;
+  font-weight: 500;
+  font-family: inherit;
+  transition: background 0.14s, opacity 0.14s;
+  white-space: nowrap;
+}
+.btn:active { opacity: 0.8; }
+.btn-primary   { background: #4472c4; color: #fff; }
+.btn-primary:hover   { background: #355ba8; }
+.btn-secondary { background: #e8e8e8; color: #444; }
+.btn-secondary:hover { background: #d0d0d0; }
+.btn-outline   { background: #fff; border: 1.5px solid #4472c4; color: #4472c4; }
+.btn-outline:hover   { background: #eef3ff; }
+.btn-danger    { background: #fff; border: 1.5px solid #c0392b; color: #c0392b; }
+.btn-danger:hover    { background: #fff0ee; }
+
+/* table wrapper */
+.table-wrap {
+  background: #fff;
+  border-radius: 10px;
+  box-shadow: 0 1px 6px rgba(0,0,0,0.09);
+  overflow-x: auto;
+  max-height: calc(100vh - 130px);
+  overflow-y: auto;
+}
+
+/* table */
+table {
+  width: 100%;
+  min-width: 700px;
+  border-collapse: collapse;
+  font-size: 0.87em;
+}
+
+/* sticky header */
+thead th {
+  background: #4472c4;
+  color: #fff;
+  padding: 0;
+  text-align: left;
+  border-right: 1px solid rgba(255,255,255,0.2);
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+thead th:last-child { border-right: none; }
+
+.th-inner {
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+  gap: 6px;
+}
+.th-label  { flex: 1; font-weight: 600; font-size: 0.93em; letter-spacing: 0.02em; }
+.filter-btn {
+  background: transparent;
+  border: 1px solid rgba(255,255,255,0.5);
+  color: #fff;
+  border-radius: 3px;
+  padding: 2px 7px;
+  cursor: pointer;
+  font-size: 0.75em;
+  line-height: 1.5;
+  transition: background 0.12s;
+  flex-shrink: 0;
+  user-select: none;
+}
+.filter-btn:hover { background: rgba(255,255,255,0.25); }
+.filter-btn.active {
+  background: rgba(255,215,0,0.35);
+  border-color: rgba(255,215,0,0.9);
+}
+
+/* search row */
+.search-row th {
+  background: #dce6f5;
+  padding: 4px 7px;
+  position: sticky;
+  top: 41px;
+  z-index: 2;
+  border-right: 1px solid #c5d4ea;
+}
+.search-row th:last-child { border-right: none; }
+.search-row input {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #b0c6de;
+  border-radius: 4px;
+  font-size: 0.86em;
+  font-family: inherit;
+  outline: none;
+  background: #fff;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.search-row input:focus {
+  border-color: #4472c4;
+  box-shadow: 0 0 0 2px rgba(68,114,196,0.18);
+}
+
+/* body rows */
+tbody tr { border-bottom: 1px solid #edf0f4; }
+tbody tr:last-child { border-bottom: none; }
+tbody tr:nth-child(even) td { background: #f7faff; }
+tbody tr:nth-child(odd)  td { background: #fff; }
+tbody tr:hover td { background: #e8f0ff !important; }
+tbody tr.hidden-row { display: none; }
+tbody td { padding: 8px 12px; vertical-align: middle; }
+
+/* no results */
+#no-results {
+  text-align: center;
+  padding: 48px 20px;
+  color: #aaa;
+  font-size: 0.95em;
+  display: none;
+}
+
+/* ── DROPDOWN FILTRO ─────────────────────────────────────────────────────── */
+#filter-dropdown {
+  position: fixed;
+  background: #fff;
+  border: 1px solid #c8d8ee;
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.16);
+  z-index: 9999;
+  width: 260px;
+  display: none;
+  overflow: hidden;
+  animation: ddSlide 0.12s ease-out;
+}
+@keyframes ddSlide { from { opacity:0; transform: translateY(-6px); } to { opacity:1; transform: none; } }
+
+.dd-header {
+  padding: 10px 13px;
+  background: #f0f5fb;
+  border-bottom: 1px solid #dce8f4;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: #4472c4;
+}
+#dd-search {
+  width: 100%;
+  padding: 8px 12px;
+  border: none;
+  border-bottom: 1px solid #e8eef6;
+  font-size: 0.87em;
+  font-family: inherit;
+  outline: none;
+}
+.dd-actions {
+  display: flex;
+  gap: 6px;
+  padding: 5px 10px;
+  border-bottom: 1px solid #e8eef6;
+  background: #fafbfd;
+}
+.dd-actions button {
+  flex: 1;
+  padding: 4px 6px;
+  font-size: 0.79em;
+  font-family: inherit;
+  border: 1px solid #c8d8ee;
+  border-radius: 3px;
+  cursor: pointer;
+  background: #fff;
+  transition: background 0.12s;
+}
+.dd-actions button:hover { background: #eef4ff; }
+#dd-list { max-height: 220px; overflow-y: auto; padding: 4px 0; }
+.dd-item {
+  display: flex;
+  align-items: center;
+  padding: 5px 12px;
+  gap: 9px;
+  font-size: 0.87em;
+  cursor: pointer;
+}
+.dd-item:hover { background: #eef4ff; }
+.dd-item input[type="checkbox"] { cursor: pointer; flex-shrink: 0; accent-color: #4472c4; width: 15px; height: 15px; }
+.dd-item label { cursor: pointer; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-empty { padding: 12px; color: #bbb; font-size: 0.86em; text-align: center; }
+
+.dd-footer {
+  padding: 8px 12px;
+  border-top: 1px solid #e8eef6;
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  background: #fafbfd;
+}
+.dd-footer button {
+  padding: 5px 16px;
+  font-size: 0.85em;
+  font-family: inherit;
+  border-radius: 5px;
+  cursor: pointer;
+  border: 1.5px solid;
+  transition: background 0.12s;
+}
+#dd-apply  { background: #4472c4; color: #fff; border-color: #4472c4; }
+#dd-apply:hover  { background: #355ba8; }
+#dd-cancel { background: #fff; color: #666; border-color: #bbb; }
+#dd-cancel:hover { background: #f5f5f5; }
+
+/* ── ERROR TOAST ─────────────────────────────────────────────────────────── */
+#toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(80px);
+  background: #c0392b;
+  color: #fff;
+  padding: 12px 24px;
+  border-radius: 8px;
+  font-size: 0.9em;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+  transition: transform 0.3s;
+  z-index: 99999;
+  max-width: 90vw;
+  text-align: center;
+}
+#toast.show { transform: translateX(-50%) translateY(0); }
+
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<!--  SECÇÃO 1 — UPLOAD                                                      -->
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<div id="upload-section">
+  <div class="upload-box" id="drop-zone" onclick="document.getElementById('pdfInput').click()"
+       role="button" tabindex="0" aria-label="Carregar ficheiro PDF">
+    <span class="icon">📄</span>
+    <h2>Carregar PDF</h2>
+    <p class="desc">Clique ou arraste o ficheiro PDF aqui</p>
+    <p class="sub">Funciona com PDFs exportados do Excel · Processado localmente</p>
+  </div>
+  <p class="upload-hint">Nenhum dado é enviado para a internet — tudo corre no browser</p>
+  <input type="file" id="pdfInput" accept=".pdf" aria-label="Selecionar ficheiro PDF">
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<!--  SECÇÃO 2 — LOADING                                                     -->
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<div id="loading-section" class="hidden" aria-live="polite">
+  <div class="spinner-wrap">
+    <div class="spinner" role="status" aria-label="A carregar"></div>
+    <span>A processar PDF…</span>
+  </div>
+  <div id="loading-detail">A inicializar…</div>
+  <div class="progress-bar-wrap">
+    <div class="progress-bar" id="progress-bar"></div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<!--  SECÇÃO 3 — DADOS / TABELA                                              -->
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<div id="data-section" class="hidden">
+
+  <!-- toolbar -->
+  <div class="toolbar">
+    <div class="toolbar-title" id="file-title">📄 Dados</div>
+    <span id="record-count" aria-live="polite"></span>
+    <button class="btn btn-outline"    onclick="resetApp()"        title="Carregar outro ficheiro">📂 Novo Ficheiro</button>
+    <button class="btn btn-secondary"  onclick="clearAllFilters()" title="Remover todos os filtros">✖ Limpar Filtros</button>
+    <button class="btn btn-primary"    onclick="exportCSV()"       title="Exportar registos visíveis para CSV">⬇ Exportar CSV</button>
+  </div>
+
+  <!-- tabela -->
+  <div class="table-wrap" role="region" aria-label="Tabela de dados">
+    <table id="data-table" aria-label="Dados do PDF">
+      <thead>
+        <tr id="header-row"></tr>
+        <tr id="search-row" class="search-row"></tr>
+      </thead>
+      <tbody id="table-body"></tbody>
+    </table>
+    <div id="no-results" role="status">
+      Nenhum registo encontrado com os filtros aplicados.
+    </div>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<!--  DROPDOWN FILTRO (por valores únicos, estilo Excel)                     -->
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<div id="filter-dropdown" role="dialog" aria-modal="true" aria-label="Filtrar coluna">
+  <div class="dd-header" id="dd-title">Filtrar coluna</div>
+  <input type="text" id="dd-search" placeholder="Pesquisar valores…" autocomplete="off" aria-label="Pesquisar no filtro">
+  <div class="dd-actions">
+    <button onclick="ddSelectAll()">Selecionar Tudo</button>
+    <button onclick="ddClearAll()">Limpar Tudo</button>
+  </div>
+  <div id="dd-list" role="listbox" aria-multiselectable="true"></div>
+  <div class="dd-footer">
+    <button id="dd-cancel" onclick="closeDropdown()">Cancelar</button>
+    <button id="dd-apply"  onclick="applyDropdownFilter()">Aplicar</button>
+  </div>
+</div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<!--  TOAST DE ERRO                                                          -->
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<div id="toast" role="alert" aria-live="assertive"></div>
+
+
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<!--  PDF.js via CDN (Mozilla) — sem dependências locais                     -->
+<!-- ═══════════════════════════════════════════════════════════════════════ -->
+<script src="pdf.min.js"></script>
+<script>
+'use strict';
+
+/* ── WORKER PDF.js ────────────────────────────────────────────────────────── */
+// Worker local — sem dependência de internet.
+if (typeof pdfjsLib !== 'undefined') {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+}
+
+/* ── ESTADO ───────────────────────────────────────────────────────────────── */
+let allData     = [];   // Array<string[]>  — todas as linhas extraídas
+let headers     = [];   // string[]         — nomes das colunas
+let dropFilters = {};   // colIdx → Set<string> | null (null = sem filtro)
+let textFilters = {};   // colIdx → string (texto livre)
+let ddActiveCol = null; // coluna activa no dropdown
+let ddTempSel   = null; // Set temporário durante edição do dropdown
+
+/* ── DRAG & DROP ──────────────────────────────────────────────────────────── */
+const dropZone = document.getElementById('drop-zone');
+
+dropZone.addEventListener('dragover', e => {
+  e.preventDefault();
+  dropZone.classList.add('drag-over');
+});
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const f = e.dataTransfer.files[0];
+  if (f && f.type === 'application/pdf') {
+    loadPDF(f);
+  } else {
+    showToast('Por favor, selecione um ficheiro PDF.');
+  }
+});
+dropZone.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') document.getElementById('pdfInput').click();
+});
+
+document.getElementById('pdfInput').addEventListener('change', e => {
+  if (e.target.files[0]) loadPDF(e.target.files[0]);
+});
+
+/* ── CARREGAR PDF ─────────────────────────────────────────────────────────── */
+async function loadPDF(file) {
+  if (typeof pdfjsLib === 'undefined') {
+    showToast('Erro: a biblioteca PDF.js não foi carregada. Verifique a ligação à internet e recarregue a página.');
+    return;
+  }
+
+  show('loading-section');
+  hide('upload-section');
+  hide('data-section');
+  setProgress(0);
+  setDetail('A ler o ficheiro…');
+
+  try {
+    const result = await extractTable(file);
+
+    if (!result.headers || result.headers.length === 0) {
+      throw new Error('Não foi possível detectar o cabeçalho da tabela. Verifique se o PDF contém texto seleccionável (e não é uma imagem).');
+    }
+    if (result.rows.length === 0) {
+      throw new Error('O cabeçalho foi encontrado mas não foram encontrados dados. O PDF pode estar vazio.');
+    }
+
+    headers = result.headers;
+    allData  = result.rows;
+
+    setDetail('A construir tabela…');
+    setProgress(95);
+    buildTable();
+
+    document.getElementById('file-title').textContent = '📄 ' + file.name;
+    setProgress(100);
+
+    await sleep(200); // transição suave
+    hide('loading-section');
+    show('data-section');
+
+  } catch (err) {
+    hide('loading-section');
+    show('upload-section');
+    showToast('Erro: ' + err.message);
+  }
+}
+
+/* ── EXTRACÇÃO DO PDF ─────────────────────────────────────────────────────── */
+/**
+ * Extrai a tabela do PDF usando posições X/Y dos items de texto.
+ * Estratégia:
+ *  1. Para cada página, obtém todos os items de texto com coordenadas.
+ *  2. Agrupa por coordenada Y (tolerância ±2px) → linhas.
+ *  3. Ordena cada linha por X → colunas.
+ *  4. A primeira linha da primeira página define os cabeçalhos e os limites entre colunas.
+ *  5. Linhas que repetem os cabeçalhos (páginas seguintes) são ignoradas.
+ * @param {File} file
+ * @returns {Promise<{headers: string[], rows: string[][]}>}
+ */
+async function extractTable(file) {
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+
+  const numPages  = pdf.numPages;
+  let   hdrs      = null;
+  let   colBounds = null; // mid-points between header column X positions
+  const rows      = [];
+
+  for (let p = 1; p <= numPages; p++) {
+    setDetail(`A processar página ${p} de ${numPages}…`);
+    setProgress(Math.round((p / numPages) * 85));
+
+    const page = await pdf.getPage(p);
+    const tc   = await page.getTextContent();
+
+    // ── 1. Agrupar items por Y (arredondar para múltiplos de 2) ──────────
+    const yMap = new Map();
+    for (const item of tc.items) {
+      const str = (item.str || '').trim();
+      if (!str) continue;
+      const x = item.transform[4];
+      const y = Math.round(item.transform[5] / 2) * 2; // tolerância ±2px
+      if (!yMap.has(y)) yMap.set(y, []);
+      yMap.get(y).push({ str, x });
+    }
+
+    // ── 2. Ordenar linhas de cima para baixo (Y decrescente no PDF) ───────
+    const lines = [...yMap.entries()]
+      .sort((a, b) => b[0] - a[0])
+      .map(([, items]) => items.sort((a, b) => a.x - b.x));
+
+    // ── 3. Processar cada linha ───────────────────────────────────────────
+    for (const lineItems of lines) {
+      if (!lineItems.length) continue;
+
+      const texts = lineItems.map(i => i.str);
+
+      // Primeira linha da página 1 → cabeçalhos
+      if (hdrs === null) {
+        hdrs = texts;
+        // Calcular pontos médios entre colunas para mapeamento X→coluna
+        const xs = lineItems.map(i => i.x);
+        colBounds = [];
+        for (let i = 0; i < xs.length - 1; i++) {
+          colBounds.push((xs[i] + xs[i + 1]) / 2);
+        }
+        continue;
+      }
+
+      // Ignorar repetição do cabeçalho nas páginas seguintes
+      const isHeaderRepeat = texts.length >= 1 && texts[0] === hdrs[0];
+      if (isHeaderRepeat) continue;
+
+      // ── 4. Mapear cada item para a coluna correcta via X ─────────────
+      const row = new Array(hdrs.length).fill('');
+      for (const { str, x } of lineItems) {
+        let col = hdrs.length - 1; // default: última coluna
+        for (let i = 0; i < colBounds.length; i++) {
+          if (x < colBounds[i]) { col = i; break; }
+        }
+        row[col] = row[col] ? row[col] + ' ' + str : str;
+      }
+
+      if (row.some(c => c !== '')) rows.push(row);
+    }
+  }
+
+  return { headers: hdrs || [], rows };
+}
+
+/* ── CONSTRUIR TABELA ─────────────────────────────────────────────────────── */
+function buildTable() {
+  // Resetar filtros
+  dropFilters = {};
+  textFilters = {};
+  headers.forEach((_, i) => { dropFilters[i] = null; textFilters[i] = ''; });
+
+  // ── Linha de cabeçalhos ──────────────────────────────────────────────
+  const hRow = document.getElementById('header-row');
+  hRow.innerHTML = '';
+  headers.forEach((h, i) => {
+    const th = document.createElement('th');
+    th.setAttribute('scope', 'col');
+    th.innerHTML =
+      `<div class="th-inner">
+         <span class="th-label">${esc(h)}</span>
+         <button class="filter-btn" id="fbtn-${i}"
+                 onclick="openDropdown(event,${i})"
+                 title="Filtrar: ${esc(h)}"
+                 aria-label="Filtrar coluna ${esc(h)}">▼</button>
+       </div>`;
+    hRow.appendChild(th);
+  });
+
+  // ── Linha de pesquisa livre ──────────────────────────────────────────
+  const sRow = document.getElementById('search-row');
+  sRow.innerHTML = '';
+  headers.forEach((h, i) => {
+    const th  = document.createElement('th');
+    const inp = document.createElement('input');
+    inp.type        = 'text';
+    inp.placeholder = 'Pesquisar…';
+    inp.setAttribute('aria-label', 'Pesquisar na coluna ' + h);
+    inp.addEventListener('input', e => {
+      textFilters[i] = e.target.value.trim().toLowerCase();
+      applyFilters();
+    });
+    th.appendChild(inp);
+    sRow.appendChild(th);
+  });
+
+  // ── Linhas de dados ──────────────────────────────────────────────────
+  const tbody = document.getElementById('table-body');
+  tbody.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  allData.forEach((row, ri) => {
+    const tr = document.createElement('tr');
+    tr.dataset.ri = ri;
+    row.forEach(cell => {
+      const td = document.createElement('td');
+      td.textContent = cell;
+      tr.appendChild(td);
+    });
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+
+  updateCount(allData.length);
+}
+
+/* ── APLICAR FILTROS ──────────────────────────────────────────────────────── */
+function applyFilters() {
+  let visible = 0;
+
+  document.querySelectorAll('#table-body tr').forEach(tr => {
+    const row = allData[+tr.dataset.ri];
+    let show = true;
+
+    for (let i = 0; i < headers.length && show; i++) {
+      // Filtro dropdown (valores seleccionados)
+      if (dropFilters[i] !== null && !dropFilters[i].has(row[i])) {
+        show = false;
+      }
+      // Filtro texto livre
+      if (show && textFilters[i] && !row[i].toLowerCase().includes(textFilters[i])) {
+        show = false;
+      }
+    }
+
+    tr.classList.toggle('hidden-row', !show);
+    if (show) visible++;
+  });
+
+  updateCount(visible);
+
+  // Mostrar mensagem "sem resultados"
+  document.getElementById('no-results').style.display = visible === 0 ? 'block' : 'none';
+
+  // Destacar botões ▼ com filtro activo
+  headers.forEach((_, i) => {
+    const btn = document.getElementById('fbtn-' + i);
+    if (!btn) return;
+    const active = (dropFilters[i] !== null) || !!textFilters[i];
+    btn.classList.toggle('active', active);
+  });
+}
+
+function updateCount(n) {
+  const total = allData.length;
+  document.getElementById('record-count').textContent =
+    `${n.toLocaleString('pt-PT')} de ${total.toLocaleString('pt-PT')} registo${total !== 1 ? 's' : ''}`;
+}
+
+/* ── LIMPAR FILTROS ───────────────────────────────────────────────────────── */
+function clearAllFilters() {
+  headers.forEach((_, i) => { dropFilters[i] = null; textFilters[i] = ''; });
+  document.querySelectorAll('#search-row input').forEach(inp => { inp.value = ''; });
+  applyFilters();
+}
+
+/* ── DROPDOWN ─────────────────────────────────────────────────────────────── */
+function openDropdown(evt, col) {
+  evt.stopPropagation();
+  ddActiveCol = col;
+
+  const allVals = uniqueVals(col);
+  // Se já há filtro activo, manter a selecção; caso contrário, seleccionar tudo
+  ddTempSel = dropFilters[col] !== null
+    ? new Set(dropFilters[col])
+    : new Set(allVals);
+
+  document.getElementById('dd-title').textContent = 'Filtrar: ' + headers[col];
+
+  // Substituir input de pesquisa para limpar listeners anteriores
+  const oldInp = document.getElementById('dd-search');
+  const newInp = oldInp.cloneNode(false);
+  newInp.id = 'dd-search';
+  oldInp.parentNode.replaceChild(newInp, oldInp);
+  newInp.value = '';
+  newInp.addEventListener('input', e =>
+    renderDDList(allVals, e.target.value.trim().toLowerCase())
+  );
+
+  renderDDList(allVals, '');
+
+  // Posicionamento
+  const dd   = document.getElementById('filter-dropdown');
+  const rect = evt.currentTarget.getBoundingClientRect();
+  dd.style.display = 'block';
+
+  const W = 260, H = 380;
+  let left = rect.left;
+  let top  = rect.bottom + window.scrollY + 4;
+
+  if (left + W > window.innerWidth - 8)  left = window.innerWidth - W - 8;
+  if (top + H > window.scrollY + window.innerHeight) {
+    top = rect.top + window.scrollY - H - 4;
+  }
+
+  dd.style.left = Math.max(4, left) + 'px';
+  dd.style.top  = top + 'px';
+
+  // Focus no campo de pesquisa
+  setTimeout(() => newInp.focus(), 80);
+}
+
+function renderDDList(allValues, search) {
+  const list = document.getElementById('dd-list');
+  list.innerHTML = '';
+
+  const shown = search
+    ? allValues.filter(v => v.toLowerCase().includes(search))
+    : allValues;
+
+  if (shown.length === 0) {
+    const div = document.createElement('div');
+    div.className   = 'dd-empty';
+    div.textContent = 'Sem resultados para a pesquisa.';
+    list.appendChild(div);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  shown.forEach((val, idx) => {
+    const div = document.createElement('div');
+    div.className = 'dd-item';
+
+    const cb  = document.createElement('input');
+    cb.type    = 'checkbox';
+    cb.value   = val;
+    cb.checked = ddTempSel.has(val);
+    cb.id      = 'ddcb_' + idx;
+    cb.setAttribute('role', 'option');
+    cb.setAttribute('aria-selected', cb.checked);
+    cb.addEventListener('change', () => {
+      if (cb.checked) ddTempSel.add(val);
+      else            ddTempSel.delete(val);
+      cb.setAttribute('aria-selected', cb.checked);
+    });
+
+    const lbl = document.createElement('label');
+    lbl.htmlFor     = 'ddcb_' + idx;
+    lbl.textContent = val || '(vazio)';
+    lbl.title       = val || '(vazio)';
+
+    div.appendChild(cb);
+    div.appendChild(lbl);
+    frag.appendChild(div);
+  });
+  list.appendChild(frag);
+}
+
+function ddSelectAll() {
+  uniqueVals(ddActiveCol).forEach(v => ddTempSel.add(v));
+  const s = (document.getElementById('dd-search').value || '').toLowerCase();
+  renderDDList(uniqueVals(ddActiveCol), s);
+}
+
+function ddClearAll() {
+  ddTempSel.clear();
+  const s = (document.getElementById('dd-search').value || '').toLowerCase();
+  renderDDList(uniqueVals(ddActiveCol), s);
+}
+
+function applyDropdownFilter() {
+  const all = uniqueVals(ddActiveCol);
+  // Se todos estão seleccionados = sem filtro (null)
+  dropFilters[ddActiveCol] = all.every(v => ddTempSel.has(v))
+    ? null
+    : new Set(ddTempSel);
+  closeDropdown();
+  applyFilters();
+}
+
+function closeDropdown() {
+  document.getElementById('filter-dropdown').style.display = 'none';
+  ddActiveCol = null;
+}
+
+// Fechar dropdown ao clicar fora
+document.addEventListener('click', e => {
+  const dd = document.getElementById('filter-dropdown');
+  if (dd.style.display !== 'none' && !dd.contains(e.target)) closeDropdown();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closeDropdown();
+});
+
+/* ── EXPORTAR CSV ─────────────────────────────────────────────────────────── */
+function exportCSV() {
+  const visibleRows = [...document.querySelectorAll('#table-body tr')]
+    .filter(tr => !tr.classList.contains('hidden-row'))
+    .map(tr => allData[+tr.dataset.ri]);
+
+  if (visibleRows.length === 0) {
+    showToast('Não há registos visíveis para exportar.');
+    return;
+  }
+
+  // Escapar campo CSV: envolver em aspas e duplicar aspas internas
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+
+  const lines = [
+    headers.map(q).join(';'),
+    ...visibleRows.map(r => r.map(q).join(';'))
+  ];
+
+  // BOM UTF-8 garante que o Excel abre com acentos correctos
+  const csv  = '\uFEFF' + lines.join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = 'dados_filtrados.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+/* ── RESET / NOVO FICHEIRO ────────────────────────────────────────────────── */
+function resetApp() {
+  allData = []; headers = []; dropFilters = {}; textFilters = {};
+  document.getElementById('pdfInput').value = '';
+  hide('data-section');
+  hide('loading-section');
+  document.getElementById('header-row').innerHTML  = '';
+  document.getElementById('search-row').innerHTML  = '';
+  document.getElementById('table-body').innerHTML  = '';
+  document.getElementById('no-results').style.display = 'none';
+  closeDropdown();
+  show('upload-section');
+}
+
+/* ── UTILITÁRIOS ──────────────────────────────────────────────────────────── */
+
+/** Retorna os valores únicos da coluna, ordenados. */
+function uniqueVals(col) {
+  const vals = [...new Set(allData.map(r => r[col] ?? ''))];
+  return vals.sort((a, b) => {
+    // Tentar ordenação numérica primeiro (datas, codes, etc.)
+    const na = parseFloat(a.replace(',', '.')), nb = parseFloat(b.replace(',', '.'));
+    return (!isNaN(na) && !isNaN(nb)) ? na - nb : a.localeCompare(b, 'pt', { sensitivity: 'base' });
+  });
+}
+
+/** Escapa HTML. */
+function esc(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function show(id) { document.getElementById(id).classList.remove('hidden'); }
+function hide(id) { document.getElementById(id).classList.add('hidden'); }
+
+function setDetail(text) {
+  const el = document.getElementById('loading-detail');
+  if (el) el.textContent = text;
+}
+
+function setProgress(pct) {
+  const bar = document.getElementById('progress-bar');
+  if (bar) bar.style.width = pct + '%';
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 5000);
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+</script>
+</body>
+</html>
